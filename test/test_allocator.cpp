@@ -14,19 +14,16 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <string>
+
 #include "./allocator_testing_utils.h"
 #include "rcutils/allocator.h"
+#include "rcutils/env.h"
 #include "rcutils/testing/fault_injection.h"
 
 #include "osrf_testing_tools_cpp/memory_tools/memory_tools.hpp"
 #include "osrf_testing_tools_cpp/scope_exit.hpp"
-
-#ifdef RMW_IMPLEMENTATION
-# define CLASSNAME_(NAME, SUFFIX) NAME ## __ ## SUFFIX
-# define CLASSNAME(NAME, SUFFIX) CLASSNAME_(NAME, SUFFIX)
-#else
-# define CLASSNAME(NAME, SUFFIX) NAME
-#endif
 
 using osrf_testing_tools_cpp::memory_tools::disable_monitoring_in_all_threads;
 using osrf_testing_tools_cpp::memory_tools::enable_monitoring_in_all_threads;
@@ -35,10 +32,10 @@ using osrf_testing_tools_cpp::memory_tools::on_unexpected_free;
 using osrf_testing_tools_cpp::memory_tools::on_unexpected_malloc;
 using osrf_testing_tools_cpp::memory_tools::on_unexpected_realloc;
 
-class CLASSNAME (TestAllocatorFixture, RMW_IMPLEMENTATION) : public ::testing::Test
+class TestAllocatorFixture : public ::testing::Test
 {
 public:
-  CLASSNAME(TestAllocatorFixture, RMW_IMPLEMENTATION)() {}
+  TestAllocatorFixture() {}
 
   void SetUp()
   {
@@ -55,7 +52,8 @@ public:
 
 /* Tests the default allocator.
  */
-TEST_F(CLASSNAME(TestAllocatorFixture, RMW_IMPLEMENTATION), test_default_allocator_normal) {
+TEST_F(TestAllocatorFixture, test_default_allocator_normal)
+{
   size_t mallocs = 0;
   size_t reallocs = 0;
   size_t callocs = 0;
@@ -137,4 +135,24 @@ TEST(test_allocator, default_allocator_maybe_fail) {
   rcutils_fault_injection_set_count(RCUTILS_FAULT_INJECTION_FAIL_NOW);
   EXPECT_EQ(nullptr, allocator.zero_allocate(1u, 1u, allocator.state));
   EXPECT_EQ(RCUTILS_FAULT_INJECTION_NEVER_FAIL, rcutils_fault_injection_get_count());
+}
+
+TEST(test_allocator, fault_injection_verbose) {
+  OSRF_TESTING_TOOLS_CPP_SCOPE_EXIT(
+  {
+    EXPECT_TRUE(rcutils_set_env("RCUTILS_FAULT_INJECTION_VERBOSE", NULL));
+  });
+  auto inject_and_capture = [](const char * verbose) {
+      EXPECT_TRUE(rcutils_set_env("RCUTILS_FAULT_INJECTION_VERBOSE", verbose));
+      rcutils_allocator_t allocator = rcutils_get_default_allocator();
+      testing::internal::CaptureStdout();
+      rcutils_fault_injection_set_count(RCUTILS_FAULT_INJECTION_FAIL_NOW);
+      EXPECT_EQ(nullptr, allocator.allocate(1u, allocator.state));
+      fflush(stdout);
+      return testing::internal::GetCapturedStdout();
+    };
+
+  EXPECT_EQ("", inject_and_capture(NULL));
+  EXPECT_EQ("", inject_and_capture("0"));
+  EXPECT_NE(std::string::npos, inject_and_capture("1").find("Injecting fault"));
 }

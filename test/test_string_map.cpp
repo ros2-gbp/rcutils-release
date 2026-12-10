@@ -1939,3 +1939,86 @@ TEST(test_string_map, strange_keys) {
     EXPECT_STREQ("value1", rcutils_string_map_get(&string_map, "key with spaces"));
   }
 }
+
+static int realloc_counter = 0;
+static int realloc_fail_after = -1;
+
+static void *
+reallocate_fail_after(void * pointer, size_t size, void * state)
+{
+  RCUTILS_UNUSED(state);
+
+  if (realloc_fail_after >= 0 && realloc_counter++ >= realloc_fail_after) {
+    return NULL;
+  }
+
+  return realloc(pointer, size);
+}
+
+TEST(test_string_map, partial_allocation_failures)
+{
+  {
+    rcutils_string_map_t map = rcutils_get_zero_initialized_string_map();
+
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.reallocate = reallocate_fail_after;
+
+    realloc_counter = 0;
+    realloc_fail_after = 0;
+
+    rcutils_ret_t ret;
+
+    // Since we set realloc_fail_after to 0, that means we'll fail immediately
+    // and hence rcutils_string_map_init should return BAD_ALLOC
+    ret = rcutils_string_map_init(&map, 4, allocator);
+    ASSERT_EQ(ret, RCUTILS_RET_BAD_ALLOC);
+  }
+
+  {
+    rcutils_string_map_t map = rcutils_get_zero_initialized_string_map();
+
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.reallocate = reallocate_fail_after;
+
+    realloc_counter = 0;
+    realloc_fail_after = 1;
+
+    rcutils_ret_t ret;
+
+    // Since we set realloc_fail_after to 1, that means we'll succeed on the
+    // first allocation, so rcutils_string_map_init should return OK
+    ret = rcutils_string_map_init(&map, 4, allocator);
+    ASSERT_EQ(ret, RCUTILS_RET_OK);
+
+    // but reserve should fail
+    ret = rcutils_string_map_reserve(&map, 2);
+    ASSERT_EQ(ret, RCUTILS_RET_BAD_ALLOC);
+
+    // and we should still be able to fini things without accessing
+    // out-of-bounds memory or leaking.
+    ret = rcutils_string_map_fini(&map);
+    ASSERT_EQ(ret, RCUTILS_RET_OK);
+  }
+}
+
+TEST(test_string_map, shrink_after_unset_keeps_entries) {
+  rcutils_string_map_t string_map = rcutils_get_zero_initialized_string_map();
+  ASSERT_EQ(
+    RCUTILS_RET_OK, rcutils_string_map_init(&string_map, 4, rcutils_get_default_allocator()));
+  OSRF_TESTING_TOOLS_CPP_SCOPE_EXIT(
+  {
+    EXPECT_EQ(RCUTILS_RET_OK, rcutils_string_map_fini(&string_map));
+  });
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_string_map_set(&string_map, "a", "1"));
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_string_map_set(&string_map, "b", "2"));
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_string_map_set(&string_map, "c", "3"));
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_string_map_unset(&string_map, "a"));
+
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_string_map_reserve(&string_map, 2));
+
+  EXPECT_STREQ("2", rcutils_string_map_get(&string_map, "b"));
+  EXPECT_STREQ("3", rcutils_string_map_get(&string_map, "c"));
+  size_t capacity = 0;
+  EXPECT_EQ(RCUTILS_RET_OK, rcutils_string_map_get_capacity(&string_map, &capacity));
+  EXPECT_EQ(2u, capacity);
+}

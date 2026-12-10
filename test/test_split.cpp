@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstdlib>
+#include <cstring>
+
 #include "gtest/gtest.h"
 
 #include "./allocator_testing_utils.h"
@@ -20,14 +23,7 @@
 #include "rcutils/split.h"
 #include "rcutils/types/string_array.h"
 
-#define ENABLE_LOGGING 1
-
-#if ENABLE_LOGGING
-#define LOG(expected, actual) { \
-    printf("Expected: %s Actual: %s\n", expected, actual);}
-#else
-#define LOG(X, arg) {}
-#endif
+#define LOG(expected, actual) printf("Expected: %s Actual: %s\n", expected, actual);
 
 rcutils_string_array_t test_split(const char * str, char delimiter, size_t expected_token_size)
 {
@@ -63,19 +59,31 @@ TEST(test_split, split) {
   EXPECT_EQ(
     RCUTILS_RET_INVALID_ARGUMENT,
     rcutils_split("Test", '/', rcutils_get_default_allocator(), NULL));
+  rcutils_reset_error();
+
+  // Allocating initial string_array fails
+  rcutils_allocator_t time_bomb_allocator = get_time_bomb_allocator();
+  set_time_bomb_allocator_calloc_count(time_bomb_allocator, 0);
+  EXPECT_EQ(
+    RCUTILS_RET_BAD_ALLOC,
+    rcutils_split("Test", '/', time_bomb_allocator, &tokens_fail));
+  rcutils_reset_error();
 
   // Allocating string_array->data fails
-  rcutils_allocator_t time_bomb_allocator = get_time_bomb_allocator();
+  set_time_bomb_allocator_calloc_count(time_bomb_allocator, 1);
   set_time_bomb_allocator_malloc_count(time_bomb_allocator, 0);
   EXPECT_EQ(
-    RCUTILS_RET_ERROR,
+    RCUTILS_RET_BAD_ALLOC,
     rcutils_split("Test", '/', time_bomb_allocator, &tokens_fail));
+  rcutils_reset_error();
 
   // Allocating string_array->data[0] fails
+  set_time_bomb_allocator_calloc_count(time_bomb_allocator, 1);
   set_time_bomb_allocator_malloc_count(time_bomb_allocator, 1);
   EXPECT_EQ(
-    RCUTILS_RET_ERROR,
+    RCUTILS_RET_BAD_ALLOC,
     rcutils_split("hello/world", '/', time_bomb_allocator, &tokens_fail));
+  rcutils_reset_error();
 
   rcutils_string_array_t tokens0 = test_split("", '/', 0);
   ret = rcutils_string_array_fini(&tokens0);
@@ -251,4 +259,26 @@ TEST(test_split, split_last) {
   EXPECT_STREQ("world", tokens8.data[1]);
   ret = rcutils_string_array_fini(&tokens8);
   ASSERT_EQ(RCUTILS_RET_OK, ret);
+}
+
+// Fills new memory with non-zero bytes, so a missing terminator is visible
+static void * poisoning_allocate(size_t size, void * state)
+{
+  (void)state;
+  void * memory = malloc(size);
+  if (nullptr != memory) {
+    memset(memory, 'x', size);
+  }
+  return memory;
+}
+
+TEST(test_split, split_last_repeated_leading_delimiter) {
+  rcutils_allocator_t allocator = rcutils_get_default_allocator();
+  allocator.allocate = poisoning_allocate;
+  rcutils_string_array_t tokens = rcutils_get_zero_initialized_string_array();
+  ASSERT_EQ(RCUTILS_RET_OK, rcutils_split_last("//a", '/', allocator, &tokens));
+  ASSERT_EQ(2u, tokens.size);
+  EXPECT_EQ('\0', tokens.data[0][0]);
+  EXPECT_STREQ("a", tokens.data[1]);
+  EXPECT_EQ(RCUTILS_RET_OK, rcutils_string_array_fini(&tokens));
 }

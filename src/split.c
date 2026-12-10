@@ -42,7 +42,6 @@ rcutils_split(
     *string_array = rcutils_get_zero_initialized_string_array();
     return RCUTILS_RET_OK;
   }
-  string_array->allocator = allocator;
 
   size_t string_size = strlen(str);
 
@@ -58,16 +57,16 @@ rcutils_split(
     rhs_offset = 1;
   }
 
-  string_array->size = 1;
+  size_t array_size = 1;
   for (size_t i = lhs_offset; i < string_size - rhs_offset; ++i) {
     if (str[i] == delimiter) {
-      ++string_array->size;
+      ++array_size;
     }
   }
-  // TODO(wjwwood): refactor this function so it can use rcutils_string_array_init() instead
-  string_array->data = allocator.allocate(string_array->size * sizeof(char *), allocator.state);
-  if (NULL == string_array->data) {
-    goto fail;
+  rcutils_ret_t ret = rcutils_string_array_init(string_array, array_size, &allocator);
+  if (ret != RCUTILS_RET_OK) {
+    // rcutils_string_array_init already set the error
+    return ret;
   }
 
   size_t token_counter = 0;
@@ -104,6 +103,9 @@ rcutils_split(
   } else {
     string_array->data[token_counter] =
       allocator.allocate((rhs - lhs + 2) * sizeof(char), allocator.state);
+    if (NULL == string_array->data[token_counter]) {
+      goto fail;
+    }
     snprintf(string_array->data[token_counter], (rhs - lhs + 1), "%s", str + lhs);
   }
 
@@ -118,7 +120,7 @@ fail:
   }
 
   RCUTILS_SET_ERROR_MSG("unable to allocate memory for string array data");
-  return RCUTILS_RET_ERROR;
+  return RCUTILS_RET_BAD_ALLOC;
 }
 
 rcutils_ret_t
@@ -180,7 +182,8 @@ rcutils_split_last(
      * found_last is the index of the the last position the delimiter was found
      * and not the actual position in terms of counting from 1
      */
-    size_t inner_rhs_offset = (str[found_last - 1] == delimiter) ? 1 : 0;
+    size_t inner_rhs_offset =
+      (found_last > lhs_offset && str[found_last - 1] == delimiter) ? 1 : 0;
     string_array->data[0] = allocator.allocate(
       (found_last + 1 - lhs_offset - inner_rhs_offset + 1) * sizeof(char),
       allocator.state);
