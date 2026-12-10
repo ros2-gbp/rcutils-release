@@ -125,12 +125,6 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gmock REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_lint_auto REQUIRED)
-  # cppcheck 1.90 doesn't understand some of the syntax in remove_noexcept.hpp
-  # Since we already have cppcheck disabled on Linux, just disable it completely
-  # for this package.
-  list(APPEND AMENT_LINT_AUTO_EXCLUDE
-    ament_cmake_cppcheck
-  )
   ament_lint_auto_find_test_dependencies()
 
   find_package(launch_testing_ament_cmake REQUIRED)
@@ -168,6 +162,14 @@ if(BUILD_TESTING)
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_logging_long_messages>"
     TIMEOUT 10
   )
+
+  ament_add_gtest(test_logging_format_string test/test_logging_format_string.cpp)
+  if(TARGET test_logging_format_string)
+    target_link_libraries(test_logging_format_string
+      ${PROJECT_NAME}
+      ament_cmake_ros_core::ament_ros_defaults
+    )
+  endif()
 
   ament_add_gmock(test_logging_macros test/test_logging_macros.cpp)
   target_link_libraries(test_logging_macros
@@ -573,7 +575,6 @@ if(BUILD_TESTING)
     ENV
       RCUTILS_CONSOLE_OUTPUT_FORMAT=
         "[{severity}] [{time},{time_as_nanoseconds}] [{name},{function_name},{file_name}]: {line_number}-{message}"
-      RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED=1
       RCUTILS_LOGGING_BUFFERED_STREAM=1
       RCUTILS_LOGGING_USE_STDOUT=1
       RCUTILS_COLORIZED_OUTPUT=1
@@ -596,7 +597,6 @@ if(BUILD_TESTING)
   ament_add_gtest(test_logging_custom_env2 test/test_logging_custom_env.cpp
     ENV
       RCUTILS_CONSOLE_OUTPUT_FORMAT="${_output_format}"
-      RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED=0
       RCUTILS_LOGGING_BUFFERED_STREAM=0
       RCUTILS_LOGGING_USE_STDOUT=0
       RCUTILS_COLORIZED_OUTPUT=0
