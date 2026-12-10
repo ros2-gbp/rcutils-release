@@ -286,15 +286,7 @@ static const char * expand_severity(
   (void)start_offset;
   (void)end_offset;
 
-  const char * severity_string = NULL;
-  const int num_severities =
-    (int)(sizeof(g_rcutils_log_severity_names) / sizeof(g_rcutils_log_severity_names[0]));
-  if (logging_input->severity >= 0 && logging_input->severity < num_severities) {
-    severity_string = g_rcutils_log_severity_names[logging_input->severity];
-  }
-  if (NULL == severity_string) {
-    severity_string = "UNKNOWN";
-  }
+  const char * severity_string = g_rcutils_log_severity_names[logging_input->severity];
   if (rcutils_char_array_strcat(logging_output, severity_string) != RCUTILS_RET_OK) {
     RCUTILS_SAFE_FWRITE_TO_STDERR(rcutils_get_error_string().str);
     rcutils_reset_error();
@@ -504,54 +496,73 @@ static void create_format_string(
   const char * logging_output_format_string)
 {
   size_t dest_buffer_index = 0;
-  bool has_escape_sequence = false;
+  size_t start_offset = 0;
+  size_t start_offset_previous_not_copy = 0;
+  size_t back_slash_index = 0;
 
   size_t length = strlen(logging_output_format_string);
   if (length > RCUTILS_LOGGING_MAX_OUTPUT_FORMAT_LEN - 1) {
     length = RCUTILS_LOGGING_MAX_OUTPUT_FORMAT_LEN - 1;
   }
 
-  // The output is never longer than the input, so it fits including the terminator
   for (size_t i = 0; i < length; ) {
-    const char * next = logging_output_format_string + i;
-    if (*next != RCUTILS_LOGGING_BACKSLASH_CHAR || i + 1 == length) {
-      g_rcutils_logging_output_format_string[dest_buffer_index++] = *next;
-      ++i;
-      continue;
-    }
-
-    char escaped_char = '\0';
-    size_t sequence_length = 2;
-    if (i + 3 < length && next[1] == 'x' && next[2] == '1' && next[3] == 'b') {
-      escaped_char = '\x1b';
-      sequence_length = 4;
-      has_escape_sequence = true;
+    back_slash_index = rcutils_findn(
+      logging_output_format_string + i, RCUTILS_LOGGING_BACKSLASH_CHAR, length - i);
+    if (back_slash_index == SIZE_MAX) {
+      memcpy(
+        g_rcutils_logging_output_format_string + dest_buffer_index,
+        logging_output_format_string + start_offset - start_offset_previous_not_copy,
+        length - start_offset + start_offset_previous_not_copy);
+      break;
     } else {
-      switch (next[1]) {
-        case 'a':  escaped_char = '\a'; break;
-        case 'b':  escaped_char = '\b'; break;
-        case 'n':  escaped_char = '\n'; break;
-        case 'r':  escaped_char = '\r'; break;
-        case 't':  escaped_char = '\t'; break;
-        default:
-          break;
+      const char * expected_char = NULL;
+      int skip_chars = 0;
+
+      if (logging_output_format_string[i + back_slash_index + 1] == 'x' &&
+        logging_output_format_string[i + back_slash_index + 2] == '1' &&
+        logging_output_format_string[i + back_slash_index + 3] == 'b')
+      {
+        // detect escape sequence
+        ACTIVATE_VIRTUAL_TERMINAL_PROCESSING();
+        expected_char = "\x1b";
+        // the 4 char long "\x1b" string literal will become a 2 char long \x1b escape sequence
+        // therefore we need to skip forward in parsing the output format string
+        skip_chars = 2;
+      } else {
+        switch (logging_output_format_string[i + back_slash_index + 1]) {
+          case 'a':  expected_char = "\a"; break;  // alert
+          case 'b':  expected_char = "\b"; break;  // backspace
+          case 'n':  expected_char = "\n"; break;  // new line
+          case 'r':  expected_char = "\r"; break;  // carriage return
+          case 't':  expected_char = "\t"; break;  // horizontal tab
+          default:
+            break;
+        }
       }
-    }
 
-    if (escaped_char) {
-      g_rcutils_logging_output_format_string[dest_buffer_index++] = escaped_char;
-    } else {
-      // Not an escape we know about, keep both characters as they are
-      memcpy(g_rcutils_logging_output_format_string + dest_buffer_index, next, sequence_length);
-      dest_buffer_index += sequence_length;
-    }
-    i += sequence_length;
-  }
-  g_rcutils_logging_output_format_string[dest_buffer_index] = '\0';
+      if (expected_char) {
+        if (back_slash_index > 0) {
+          // copy previous buffer first
+          size_t len = back_slash_index + start_offset_previous_not_copy;
+          memcpy(
+            g_rcutils_logging_output_format_string + dest_buffer_index,
+            logging_output_format_string + start_offset,
+            len);
+          dest_buffer_index += len;
+          start_offset += len;
+          start_offset_previous_not_copy = 0;
+        }
 
-  // This can return early, so it must come after the format string is complete
-  if (has_escape_sequence) {
-    ACTIVATE_VIRTUAL_TERMINAL_PROCESSING();
+        // copy the decoded character
+        g_rcutils_logging_output_format_string[dest_buffer_index] = expected_char[0];
+        dest_buffer_index += 1;
+        start_offset += 2 + skip_chars;
+      } else {
+        start_offset_previous_not_copy += (back_slash_index + 2);
+      }
+
+      i += (back_slash_index + 2 + skip_chars);
+    }
   }
 }
 
@@ -702,6 +713,21 @@ rcutils_ret_t rcutils_logging_initialize_with_allocator(rcutils_allocator_t allo
     }
   }
 
+  const char * line_buffered = NULL;
+  const char * ret_str = rcutils_get_env("RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED", &line_buffered);
+  if (NULL != ret_str) {
+    RCUTILS_SET_ERROR_MSG_WITH_FORMAT_STRING(
+      "Error getting environment variable RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED: %s", ret_str);
+    return RCUTILS_RET_ERROR;
+  }
+
+  if (strcmp(line_buffered, "") != 0) {
+    RCUTILS_SAFE_FWRITE_TO_STDERR(
+      "RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED is now ignored. "
+      "Please set RCUTILS_LOGGING_USE_STDOUT and RCUTILS_LOGGING_BUFFERED_STREAM "
+      "to control the stream and the buffering of log messages.\n");
+  }
+
   // Set the default output stream for all severities to stderr so that errors
   // are propagated immediately.
   // The user can choose to set the output stream to stdout by setting the
@@ -767,7 +793,7 @@ rcutils_ret_t rcutils_logging_initialize_with_allocator(rcutils_allocator_t allo
 
   // Check for the environment variable for custom output formatting
   const char * output_format;
-  const char * ret_str = rcutils_get_env("RCUTILS_CONSOLE_OUTPUT_FORMAT", &output_format);
+  ret_str = rcutils_get_env("RCUTILS_CONSOLE_OUTPUT_FORMAT", &output_format);
   if (NULL != ret_str) {
     RCUTILS_SET_ERROR_MSG_WITH_FORMAT_STRING(
       "Failed to get output format from env. variable [%s]. Using default output format.",

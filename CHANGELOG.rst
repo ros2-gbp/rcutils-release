@@ -2,70 +2,32 @@
 Changelog for package rcutils
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-7.2.4 (2026-12-09)
+7.1.5 (2026-12-09)
 ------------------
-* Keep all entries when shrinking a string map (`#619 <https://github.com/ros2/rcutils/issues/619>`_)
-  Unset leaves holes, so shrinking could cut off entries past the new capacity.
-* Fix log output format parsing and unknown severities (`#617 <https://github.com/ros2/rcutils/issues/617>`_)
-  An unknown escape sequence read outside the format string or dropped the rest of it, a shorter format kept the tail of the previous one, and formatting an unknown severity crashed.
-* Terminate the first token of rcutils_split_last with repeated leading delimiters (`#618 <https://github.com/ros2/rcutils/issues/618>`_)
+* Terminate the first token of rcutils_split_last with repeated leading delimiters (`#618 <https://github.com/ros2/rcutils/issues/618>`_) (`#621 <https://github.com/ros2/rcutils/issues/621>`_)
   For input like "//a" the length underflowed to zero and the token was never written.
-* Fix signed overflow in sha256_transform (`#612 <https://github.com/ros2/rcutils/issues/612>`_)
-  The message bytes were promoted to int before being shifted, so a byte
-  >= 0x80 shifted left by 24 overflowed a signed int, which is undefined
-  behavior (found with UndefinedBehaviorSanitizer). Shift them as
-  uint32_t.
-* Stop warning about RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED (`#614 <https://github.com/ros2/rcutils/issues/614>`_)
-  `RCUTILS_CONSOLE_STDOUT_LINE_BUFFERED` has been ignored since
-  https://github.com/ros2/rcutils/pull/196 (Foxy) in favor of
-  `RCUTILS_LOGGING_USE_STDOUT` and `RCUTILS_LOGGING_BUFFERED_STREAM`, with
-  a warning when it is set. Remove the warning, and stop setting it for
-  tests.
-* Make fault injection messages opt-in via RCUTILS_FAULT_INJECTION_VERBOSE (`#611 <https://github.com/ros2/rcutils/issues/611>`_)
-  * Make fault injection messages opt-in via RCUTILS_FAULT_INJECTION_VERBOSE
-  RCUTILS_FAULT_INJECTION_MAYBE_RETURN_ERROR and RCUTILS_FAULT_INJECTION_MAYBE_FAIL
-  unconditionally printed "<file>:<line> Injecting fault and ..." to stdout for
-  every injected fault. Fault injection tests inject thousands of faults, so this
-  produced ~10k lines per CI run (rcl_action, rcl, rcl_lifecycle, ...).
-  Only print when RCUTILS_FAULT_INJECTION_VERBOSE=1, so the message is still
-  available for finding which injection point fired when debugging a crash.
-  * Simplify: fold verbose check and printf into _rcutils_fault_injection_log
-  ---------
-* Remove custom ament_cppcheck usage. (`#610 <https://github.com/ros2/rcutils/issues/610>`_)
-  ament_cppcheck has been effectively dead since 2022, when it was disabled for
-  the 2.x versions having very long scan times.  We haven't seemed to miss it
-  in the intervening 4 years, so I think it is time to stop using it at all.
-  Remove the custom ament_cppcheck setup in this repository.
-* Contributors: Chris Lalancette, Christophe Bedard, Michael Carroll
+  (cherry picked from commit f873646daf3d460bb1faea4a243cfaaf135e31db)
+* Only use the bundled stdatomic.h on Clang without c_atomic (`#613 <https://github.com/ros2/rcutils/issues/613>`_)
+* Contributors: David Laseca Perez, Michael Carroll
 
-7.2.3 (2026-10-23)
+7.1.4 (2026-10-23)
 ------------------
-* Speed up shared library path lookup on macOS (`#609 <https://github.com/ros2/rcutils//issues/609>`_)
-* deleted old-style cmake export variables (`#606 <https://github.com/ros2/rcutils//issues/606>`_)
-* Use the SPDX identifier Apache-2.0 in package.xml license tags (`#604 <https://github.com/ros2/rcutils//issues/604>`_)
-* Add emscripten guards to shared_library.c's dlopen path (`#591 <https://github.com/ros2/rcutils//issues/591>`_)
-* Reset string array size when allocation fails in init (`#593 <https://github.com/ros2/rcutils//issues/593>`_)
-* Contributors: Ekeno Lokwakai, Leo Camus, Maurice Alexander Purnawan, Michael Carroll, Tobias Fischer
+* Fix date_time_with_ms millisecond formatting (`#570 <https://github.com/ros2/rcutils//issues/570>`_) (`#608 <https://github.com/ros2/rcutils//issues/608>`_)
+* Reset string array size when allocation fails in init (`#593 <https://github.com/ros2/rcutils//issues/593>`_) (`#594 <https://github.com/ros2/rcutils//issues/594>`_)
+* Add emscripten guards to shared_library.c's dlopen path (`#591 <https://github.com/ros2/rcutils//issues/591>`_) (`#598 <https://github.com/ros2/rcutils//issues/598>`_)
+* Contributors: mergify[bot]
 
-7.2.2 (2026-08-31)
+7.1.3 (2026-08-31)
 ------------------
-* Remove the bundled gcc stdatomic compatibility header (`#589 <https://github.com/ros2/rcutils/issues/589>`_)
-* an explicit platform split matching the helper header's own condition. (`#587 <https://github.com/ros2/rcutils/issues/587>`_)
-* Normalize extern "C" guards to #ifdef __cplusplus (`#585 <https://github.com/ros2/rcutils/issues/585>`_)
-* Fix date_time_with_ms millisecond formatting (`#570 <https://github.com/ros2/rcutils/issues/570>`_)
-* Added missing headers (`#580 <https://github.com/ros2/rcutils/issues/580>`_)
-* Link rcutils against Threads (`#579 <https://github.com/ros2/rcutils/issues/579>`_)
-* Contributors: Alejandro Hernández Cordero, Mark Jin, Michael Carroll, Tobias Fischer, Tomoya Fujita, zacheryasc
+* an explicit platform split matching the helper header's own condition. (`#587 <https://github.com/ros2/rcutils/issues/587>`_) (`#590 <https://github.com/ros2/rcutils/issues/590>`_)
+* Added missing headers (`#580 <https://github.com/ros2/rcutils/issues/580>`_) (`#581 <https://github.com/ros2/rcutils/issues/581>`_)
+* Contributors: mergify[bot]
 
-7.2.1 (2026-07-02)
+7.1.2 (2026-07-02)
 ------------------
-* move __STDC_WANT_LIB_EXT1_\_ macro to CMakeLists.txt. (`#555 <https://github.com/ros2/rcutils/issues/555>`_)
-* skip libatomic if mac (`#565 <https://github.com/ros2/rcutils/issues/565>`_)
-* address warning: statement with no effect. (`#559 <https://github.com/ros2/rcutils/issues/559>`_)
-* Contributors: Griffin Tabor, Tomoya Fujita
-
-7.2.0 (2026-05-06)
-------------------
+* skip libatomic if mac (`#565 <https://github.com/ros2/rcutils/issues/565>`_) (`#566 <https://github.com/ros2/rcutils/issues/566>`_)
+* address warning: statement with no effect. (`#559 <https://github.com/ros2/rcutils/issues/559>`_) (`#560 <https://github.com/ros2/rcutils/issues/560>`_)
+* Contributors: mergify[bot]
 
 7.1.1 (2026-04-22)
 ------------------
